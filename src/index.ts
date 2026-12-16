@@ -1,14 +1,18 @@
 import { races } from './data'
 
-const allowedOrigin = 'http://localhost:5173'
+const allowedOrigins = [
+  'http://localhost:5173',
+  'https://heartland-enduro-ui.rosenthallabs-dev.workers.dev',
+]
 
 export default {
   fetch(request: Request): Response {
     const url = new URL(request.url)
     const headers = new Headers({ Vary: 'Origin' })
 
-    if (request.headers.get('Origin') === allowedOrigin) {
-      headers.set('Access-Control-Allow-Origin', allowedOrigin)
+    const origin = request.headers.get('Origin')
+    if (origin && allowedOrigins.includes(origin)) {
+      headers.set('Access-Control-Allow-Origin', origin)
     }
 
     if (url.pathname !== '/api/races') {

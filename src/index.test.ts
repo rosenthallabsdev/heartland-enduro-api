@@ -29,6 +29,17 @@ describe('GET /api/races', () => {
     expect(response.headers.get('access-control-allow-methods')).toBe('GET, OPTIONS')
   })
 
+  it('allows the deployed UI origin', async () => {
+    const origin = 'https://heartland-enduro-ui.rosenthallabs-dev.workers.dev'
+    const response = worker.fetch(
+      new Request('https://api.example.com/api/races', {
+        headers: { Origin: origin },
+      }),
+    )
+
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin)
+  })
+
   it('does not allow other origins', async () => {
     const response = worker.fetch(
       new Request('https://api.example.com/api/races', {

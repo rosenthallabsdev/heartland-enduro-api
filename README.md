@@ -19,7 +19,7 @@ Returns the current race list as a JSON array. Each race has the following shape
 ```
 
 The race data is maintained in `src/data.ts`. Unsupported routes return `404`; unsupported methods on `/api/races` return `405`.
-Browser requests from `http://localhost:5173` are allowed. The endpoint responds to `OPTIONS` preflight requests for `GET` and `Content-Type`.
+Browser requests from `http://localhost:5173` and `https://heartland-enduro-ui.rosenthallabs-dev.workers.dev` are allowed. The endpoint responds to `OPTIONS` preflight requests for `GET` and `Content-Type`.
 
 ## Development
 

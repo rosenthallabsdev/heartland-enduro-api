@@ -1,0 +1,17 @@
+{
+  "name": "heartland-enduro-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.0.0"
+  }
+}

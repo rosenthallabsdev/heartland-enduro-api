@@ -2,5 +2,13 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "heartland-enduro-api",
   "main": "src/index.ts",
-  "compatibility_date": "2026-12-16"
+  "compatibility_date": "2026-12-16",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "heartland-enduro-dev",
+      "database_id": "4e72b46e-bffc-4bd9-a8b7-95f57a21ba29",
+      "migrations_dir": "migrations"
+    }
+  ]
 }

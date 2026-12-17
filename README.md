@@ -18,8 +18,29 @@ Returns the current race list as a JSON array. Each race has the following shape
 }
 ```
 
-The race data is maintained in `src/data.ts`. Unsupported routes return `404`; unsupported methods on `/api/races` return `405`.
+The race type is defined in `src/data.ts`; race records are read from D1. Unsupported routes return `404`; unsupported methods on `/api/races` return `405`.
 Browser requests from `http://localhost:5173` and `https://heartland-enduro-ui.rosenthallabs-dev.workers.dev` are allowed. The endpoint responds to `OPTIONS` preflight requests for `GET` and `Content-Type`.
+
+Race records are stored in the Cloudflare D1 database `heartland-enduro-dev`. The initial schema and race records are in `migrations/0001_create_races.sql`. Wrangler applies migrations automatically to its local D1 database when running `npm run dev`. Apply new migrations to the remote database with:
+
+```sh
+npm exec wrangler -- d1 migrations apply heartland-enduro-dev --remote
+```
+
+### `GET /api/waivers/:id`
+
+Returns a waiver version by its version identifier. The identifier is the `id` in the route, for example `/api/waivers/adult-v1`. The response includes the exact stored text, effective date, version identifier, and SHA-256 hash:
+
+```json
+{
+  "version_identifier": "adult-v1",
+  "exact_text": "I acknowledge ...",
+  "effective_date": "2026-12-17",
+  "sha256_hash": "a96a4b0b124f6fba40cf67dfbf5491611fe1eb0cfbb819b8a64ef84b8b5b28d4"
+}
+```
+
+The initial versions are `adult-v1` and `minor-v1`. Their schema and exact text are stored in `migrations/0002_create_waivers.sql`.
 
 ## Development
 

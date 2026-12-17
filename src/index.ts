@@ -1,4 +1,6 @@
-import { races } from './data'
+import type { Race, Waiver } from './data'
+
+type RaceRow = Race & { id: number }
 
 const allowedOrigins = [
   'http://localhost:5173',
@@ -6,7 +8,7 @@ const allowedOrigins = [
 ]
 
 export default {
-  fetch(request: Request): Response {
+  async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     const headers = new Headers({ Vary: 'Origin' })
 
@@ -15,7 +17,9 @@ export default {
       headers.set('Access-Control-Allow-Origin', origin)
     }
 
-    if (url.pathname !== '/api/races') {
+    const waiverMatch = url.pathname.match(/^\/api\/waivers\/([^/]+)$/)
+
+    if (url.pathname !== '/api/races' && !waiverMatch) {
       return Response.json({ error: 'Not found' }, { status: 404, headers })
     }
 
@@ -30,6 +34,40 @@ export default {
       return Response.json({ error: 'Method not allowed' }, { status: 405, headers })
     }
 
-    return Response.json(races, { headers })
+    if (url.pathname === '/api/races') {
+      const { results } = await env.DB.prepare(`
+        SELECT id, name, date, location, stages, status
+        FROM races
+        ORDER BY id`,
+      ).all<RaceRow>()
+
+      return Response.json(
+        results.map(({ id: _id, ...race }) => race),
+        { headers },
+      )
+    }
+
+    let versionIdentifier: string
+    try {
+      versionIdentifier = decodeURIComponent(waiverMatch![1])
+    } catch {
+      return Response.json({ error: 'Not found' }, { status: 404, headers })
+    }
+
+    const waiver = await env.DB.prepare(`
+      SELECT version_identifier, exact_text, effective_date, sha256_hash
+      FROM waivers
+      WHERE version_identifier = ?`,
+    ).bind(versionIdentifier).first<Waiver>()
+
+    if (!waiver) {
+      return Response.json({ error: 'Waiver not found' }, { status: 404, headers })
+    }
+
+    return Response.json(waiver, { headers })
   },
+}
+
+export interface Env {
+  DB: D1Database
 }

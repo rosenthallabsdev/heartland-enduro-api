@@ -42,6 +42,33 @@ Returns a waiver version by its version identifier. The identifier is the `id` i
 
 The initial versions are `adult-v1` and `minor-v1`. Their schema and exact text are stored in `migrations/0002_create_waivers.sql`.
 
+### `POST /api/registrations`
+
+Accepts a rider registration as JSON:
+
+```json
+{
+  "name": "Alex Rider",
+  "email": "alex@example.com",
+  "race": "King Kong Krusher",
+  "category": "Expert",
+  "signature": "Alex Rider",
+  "accepted": true
+}
+```
+
+`category` must be `Pro`, `Expert`, `Sport`, or `Junior`. For a `Junior`
+registration, include `guardianName`, and use that name as the typed
+`signature`. The endpoint validates that the signature matches the rider or
+guardian name and that the waiver has been accepted.
+
+A successful request returns `201` with the stored registration metadata,
+including a generated `id`, selected waiver version, and creation timestamp.
+Invalid JSON, invalid fields, and unknown race names return `400`.
+
+The registration schema is in `migrations/0003_create_registrations.sql`.
+Wrangler applies it automatically to the local D1 database during development.
+
 ## Development
 
 Install dependencies and start the local Worker:

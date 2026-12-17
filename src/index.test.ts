@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Race, Waiver } from './data'
-import worker, { type Env } from './index'
+import worker from './index'
+import type { Env, Race, Waiver } from './types'
 
 const raceRows: (Race & { id: number })[] = [
   {
@@ -45,6 +45,57 @@ function createEnv(): Env {
         }
       },
     } as unknown as D1Database,
+  }
+}
+
+function createRegistrationEnv() {
+  let raceBindings: unknown[] = []
+  let registrationBindings: unknown[] = []
+
+  const env: Env = {
+    DB: {
+      prepare: (query: string) => {
+        if (query.includes('SELECT id') && query.includes('FROM races')) {
+          return {
+            bind: (...bindings: unknown[]) => {
+              raceBindings = bindings
+              return {
+                first: async <T>() => ({ id: 7 }) as T,
+              }
+            },
+          }
+        }
+
+        if (query.includes('INSERT INTO registrations')) {
+          return {
+            bind: (...bindings: unknown[]) => {
+              registrationBindings = bindings
+              return {
+                first: async <T>() => ({
+                  id: 42,
+                  rider_name: bindings[0],
+                  email: bindings[1],
+                  race_id: bindings[2],
+                  category: bindings[3],
+                  guardian_name: bindings[4],
+                  waiver_version: bindings[6],
+                  accepted: 1,
+                  created_at: '2026-12-17 15:30:00',
+                }) as T,
+              }
+            },
+          }
+        }
+
+        throw new Error(`Unexpected query: ${query}`)
+      },
+    } as unknown as D1Database,
+  }
+
+  return {
+    env,
+    getRaceBindings: () => raceBindings,
+    getRegistrationBindings: () => registrationBindings,
   }
 }
 
@@ -109,6 +160,161 @@ describe('GET /api/races', () => {
     })
   })
 
+})
+
+describe('POST /api/registrations', () => {
+    it('stores and returns a rider registration', async () => {
+      const registrationEnv = createRegistrationEnv()
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: {
+            Origin: 'http://localhost:5173',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: 'Alex Rider',
+            email: 'alex@example.com',
+            race: 'King Kong Krusher',
+            category: 'Expert',
+            signature: 'Alex Rider',
+            accepted: true,
+          }),
+        }),
+        registrationEnv.env,
+      )
+
+      expect(response.status).toBe(201)
+      expect(response.headers.get('access-control-allow-origin')).toBe(
+        'http://localhost:5173',
+      )
+      expect(await response.json()).toEqual({
+        id: 42,
+        name: 'Alex Rider',
+        email: 'alex@example.com',
+        race: 'King Kong Krusher',
+        category: 'Expert',
+        guardianName: null,
+        waiverVersion: 'adult-v1',
+        accepted: true,
+        createdAt: '2026-12-17 15:30:00',
+      })
+      expect(registrationEnv.getRaceBindings()).toEqual(['King Kong Krusher'])
+      expect(registrationEnv.getRegistrationBindings()).toEqual([
+        'Alex Rider',
+        'alex@example.com',
+        7,
+        'Expert',
+        null,
+        'Alex Rider',
+        'adult-v1',
+      ])
+    })
+
+    it('requires guardian details and a matching signature for Junior', async () => {
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Alex Rider',
+            email: 'alex@example.com',
+            race: 'King Kong Krusher',
+            category: 'Junior',
+            signature: 'Alex Rider',
+            accepted: true,
+          }),
+        }),
+        createEnv(),
+      )
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({
+        error: 'Invalid registration',
+        details: [
+          'guardianName is required for Junior',
+          'signature must match guardianName',
+        ],
+      })
+    })
+
+    it('returns 400 for malformed JSON', async () => {
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{',
+        }),
+        createEnv(),
+      )
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: 'Invalid JSON' })
+    })
+
+    it('returns 400 when the selected race does not exist', async () => {
+      const env: Env = {
+        DB: {
+          prepare: () => ({
+            bind: () => ({
+              first: async () => null,
+            }),
+          }),
+        } as unknown as D1Database,
+      }
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Alex Rider',
+            email: 'alex@example.com',
+            race: 'Missing Race',
+            category: 'Sport',
+            signature: 'Alex Rider',
+            accepted: true,
+          }),
+        }),
+        env,
+      )
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({
+        error: 'Invalid registration',
+        details: ['race does not exist'],
+      })
+    })
+
+    it('supports CORS preflight requests', async () => {
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'OPTIONS',
+          headers: { Origin: 'http://localhost:5173' },
+        }),
+        createEnv(),
+      )
+
+      expect(response.status).toBe(204)
+      expect(response.headers.get('access-control-allow-origin')).toBe(
+        'http://localhost:5173',
+      )
+      expect(response.headers.get('access-control-allow-methods')).toBe(
+        'POST, OPTIONS',
+      )
+    })
+
+    it('returns 405 for unsupported methods', async () => {
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations'),
+        createEnv(),
+      )
+
+      expect(response.status).toBe(405)
+      expect(response.headers.get('allow')).toBe('POST, OPTIONS')
+    })
+})
+
+describe('GET /api/races', () => {
   it('handles CORS preflight requests', async () => {
     const response = await worker.fetch(
       new Request('https://api.example.com/api/races', {

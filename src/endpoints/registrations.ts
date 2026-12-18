@@ -53,6 +53,13 @@ export async function createRegistration(
     )
   }
 
+  if (!env.RESEND_API_KEY || !env.REGISTRATION_FROM_EMAIL) {
+    return Response.json(
+      { error: 'Registration email service is not configured' },
+      { status: 503, headers },
+    )
+  }
+
   const waiverVersion = registration.category === 'Junior'
     ? 'minor-v1'
     : 'adult-v1'
@@ -106,9 +113,81 @@ export async function createRegistration(
     waiverVersion: row.waiver_version,
     accepted: true,
     createdAt: row.created_at,
+    confirmationEmailSent: false,
   }
+  response.confirmationEmailSent = await sendRegistrationConfirmation(
+    env,
+    response,
+  )
 
   return Response.json(response, { status: 201, headers })
+}
+
+async function sendRegistrationConfirmation(
+  env: Env,
+  registration: Registration,
+): Promise<boolean> {
+  const text = [
+    `Hi ${registration.name},`,
+    '',
+    `Your registration for ${registration.race} has been received.`,
+    `Rider: ${registration.name}`,
+    `Category: ${registration.category}`,
+    '',
+    'We look forward to seeing you at the race.',
+    '',
+    'Heartland Enduro',
+  ].join('\n')
+  const html = `
+    <p>Hi ${escapeHtml(registration.name)},</p>
+    <p>Your registration for <strong>${escapeHtml(registration.race)}</strong> has been received.</p>
+    <p>Rider: ${escapeHtml(registration.name)}<br>
+    Category: ${escapeHtml(registration.category)}</p>
+    <p>We look forward to seeing you at the race.</p>
+    <p>Heartland Enduro</p>
+  `
+
+  try {
+    const result = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: env.REGISTRATION_FROM_EMAIL,
+        to: [registration.email],
+        subject: 'Registration confirmation - Heartland Enduro',
+        text,
+        html,
+      }),
+    })
+
+    if (!result.ok) {
+      console.error('Registration confirmation email failed', {
+        status: result.status,
+      })
+      return false
+    }
+
+    return true
+  } catch (error) {
+    console.error('Registration confirmation email request failed', error)
+    return false
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }
+    return entities[character]
+  })
 }
 
 function validateRegistration(body: unknown): string[] {

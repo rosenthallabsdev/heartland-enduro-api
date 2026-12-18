@@ -20,6 +20,7 @@ export type Registration = {
   waiverVersion: 'adult-v1' | 'minor-v1'
   accepted: true
   createdAt: string
+  confirmationEmailSent: boolean
 }
 
 export type RegistrationRow = {

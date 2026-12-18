@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker from './index'
 import type { Env, Race, Waiver } from './types'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 const raceRows: (Race & { id: number })[] = [
   {
@@ -53,6 +57,8 @@ function createRegistrationEnv() {
   let registrationBindings: unknown[] = []
 
   const env: Env = {
+    RESEND_API_KEY: 'test-resend-key',
+    REGISTRATION_FROM_EMAIL: 'Heartland Enduro <races@example.com>',
     DB: {
       prepare: (query: string) => {
         if (query.includes('SELECT id') && query.includes('FROM races')) {
@@ -164,6 +170,8 @@ describe('GET /api/races', () => {
 
 describe('POST /api/registrations', () => {
     it('stores and returns a rider registration', async () => {
+      const emailFetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }))
+      vi.stubGlobal('fetch', emailFetch)
       const registrationEnv = createRegistrationEnv()
       const response = await worker.fetch(
         new Request('https://api.example.com/api/registrations', {
@@ -198,7 +206,18 @@ describe('POST /api/registrations', () => {
         waiverVersion: 'adult-v1',
         accepted: true,
         createdAt: '2026-12-17 15:30:00',
+        confirmationEmailSent: true,
       })
+      expect(emailFetch).toHaveBeenCalledWith(
+        'https://api.resend.com/emails',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer test-resend-key',
+          }),
+          body: expect.stringContaining('"to":["alex@example.com"]'),
+        }),
+      )
       expect(registrationEnv.getRaceBindings()).toEqual(['King Kong Krusher'])
       expect(registrationEnv.getRegistrationBindings()).toEqual([
         'Alex Rider',
@@ -209,6 +228,61 @@ describe('POST /api/registrations', () => {
         'Alex Rider',
         'adult-v1',
       ])
+    })
+
+    it('requires email service configuration before storing a registration', async () => {
+      const registrationEnv = createRegistrationEnv()
+      registrationEnv.env.RESEND_API_KEY = undefined
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Alex Rider',
+            email: 'alex@example.com',
+            race: 'King Kong Krusher',
+            category: 'Expert',
+            signature: 'Alex Rider',
+            accepted: true,
+          }),
+        }),
+        registrationEnv.env,
+      )
+
+      expect(response.status).toBe(503)
+      expect(await response.json()).toEqual({
+        error: 'Registration email service is not configured',
+      })
+      expect(registrationEnv.getRegistrationBindings()).toEqual([])
+    })
+
+    it('keeps the registration when Resend rejects the confirmation email', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(new Response(null, { status: 503 })),
+      )
+      const registrationEnv = createRegistrationEnv()
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Alex Rider',
+            email: 'alex@example.com',
+            race: 'King Kong Krusher',
+            category: 'Expert',
+            signature: 'Alex Rider',
+            accepted: true,
+          }),
+        }),
+        registrationEnv.env,
+      )
+
+      expect(response.status).toBe(201)
+      expect(await response.json()).toMatchObject({
+        id: 42,
+        confirmationEmailSent: false,
+      })
     })
 
     it('requires guardian details and a matching signature for Junior', async () => {

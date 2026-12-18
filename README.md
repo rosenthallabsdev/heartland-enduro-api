@@ -63,11 +63,33 @@ registration, include `guardianName`, and use that name as the typed
 guardian name and that the waiver has been accepted.
 
 A successful request returns `201` with the stored registration metadata,
-including a generated `id`, selected waiver version, and creation timestamp.
+including a generated `id`, selected waiver version, creation timestamp, and
+`confirmationEmailSent` status. The API sends a registration confirmation
+through Resend. If Resend is temporarily unavailable, the registration remains
+saved and the response reports `confirmationEmailSent: false`.
 Invalid JSON, invalid fields, and unknown race names return `400`.
 
 The registration schema is in `migrations/0003_create_registrations.sql`.
 Wrangler applies it automatically to the local D1 database during development.
+
+Configure `RESEND_API_KEY` as a Cloudflare Worker secret and
+`REGISTRATION_FROM_EMAIL` as a Worker variable using a sender address verified
+in Resend. For example:
+
+```sh
+npm exec wrangler -- secret put RESEND_API_KEY
+```
+
+Set `REGISTRATION_FROM_EMAIL` in the Cloudflare dashboard under the Worker
+settings, or add it to Wrangler's `vars` configuration. For local development,
+put both values in `.dev.vars` (do not commit that file):
+
+```text
+RESEND_API_KEY=re_...
+REGISTRATION_FROM_EMAIL=Heartland Enduro <registrations@your-verified-domain.com>
+```
+
+Registration requests return `503` without both settings.
 
 ## Development
 

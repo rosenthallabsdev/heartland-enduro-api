@@ -40,7 +40,8 @@ export async function createRegistration(
   const race = await env.DB.prepare(`
     SELECT id
     FROM races
-    WHERE name = ?`,
+    WHERE name = ?
+      AND status = 'Registration open'`,
   ).bind(registration.race).first<{ id: number }>()
 
   if (!race) {
@@ -72,6 +73,7 @@ export async function createRegistration(
       accepted
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+    ON CONFLICT DO NOTHING
     RETURNING
       id,
       rider_name,
@@ -93,7 +95,13 @@ export async function createRegistration(
   ).first<RegistrationRow>()
 
   if (!row) {
-    throw new Error('Registration insert returned no row')
+    return Response.json(
+      {
+        error: 'Already registered',
+        code: 'ALREADY_REGISTERED',
+      },
+      { status: 409, headers },
+    )
   }
 
   const response: Registration = {

@@ -66,7 +66,13 @@ A successful request returns `201` with the stored registration metadata,
 including a generated `id`, selected waiver version, and creation timestamp.
 Invalid JSON, invalid fields, and unknown race names return `400`.
 
+The endpoint returns `409` with `code: "ALREADY_REGISTERED"` when the same
+normalized email and rider name are already registered for the selected race.
+This allows multiple riders to share an email, including separate minor
+registrations signed up by the same guardian.
+
 The registration schema is in `migrations/0003_create_registrations.sql`.
+The uniqueness indexes are in `migrations/0004_harden_registrations.sql`.
 Wrangler applies it automatically to the local D1 database during development.
 
 ## Development

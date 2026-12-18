@@ -48,40 +48,56 @@ function createEnv(): Env {
   }
 }
 
-function createRegistrationEnv() {
+function createRegistrationEnv({
+  duplicate = false,
+  raceMissing = false,
+}: {
+  duplicate?: boolean
+  raceMissing?: boolean
+} = {}) {
   let raceBindings: unknown[] = []
   let registrationBindings: unknown[] = []
+  let raceQuery = ''
+  let registrationQuery = ''
 
   const env: Env = {
     DB: {
       prepare: (query: string) => {
         if (query.includes('SELECT id') && query.includes('FROM races')) {
+          raceQuery = query
           return {
             bind: (...bindings: unknown[]) => {
               raceBindings = bindings
               return {
-                first: async <T>() => ({ id: 7 }) as T,
+                first: async <T>() => (
+                  raceMissing ? null : { id: 7 }
+                ) as T,
               }
             },
           }
         }
 
         if (query.includes('INSERT INTO registrations')) {
+          registrationQuery = query
           return {
             bind: (...bindings: unknown[]) => {
               registrationBindings = bindings
               return {
-                first: async <T>() => ({
-                  id: 42,
-                  rider_name: bindings[0],
-                  email: bindings[1],
-                  race_id: bindings[2],
-                  category: bindings[3],
-                  guardian_name: bindings[4],
-                  waiver_version: bindings[6],
-                  accepted: 1,
-                  created_at: '2026-12-17 15:30:00',
-                }) as T,
+                first: async <T>() => (
+                  duplicate
+                    ? null
+                    : {
+                        id: 42,
+                        rider_name: bindings[0],
+                        email: bindings[1],
+                        race_id: bindings[2],
+                        category: bindings[3],
+                        guardian_name: bindings[4],
+                        waiver_version: bindings[6],
+                        accepted: 1,
+                        created_at: '2026-12-17 15:30:00',
+                      }
+                ) as T,
               }
             },
           }
@@ -96,6 +112,8 @@ function createRegistrationEnv() {
     env,
     getRaceBindings: () => raceBindings,
     getRegistrationBindings: () => registrationBindings,
+    getRaceQuery: () => raceQuery,
+    getRegistrationQuery: () => registrationQuery,
   }
 }
 
@@ -209,6 +227,67 @@ describe('POST /api/registrations', () => {
         'Alex Rider',
         'adult-v1',
       ])
+      expect(registrationEnv.getRaceQuery()).toContain(
+        "status = 'Registration open'",
+      )
+      expect(registrationEnv.getRegistrationQuery()).toContain(
+        'ON CONFLICT DO NOTHING',
+      )
+    })
+
+    it('returns 409 when the rider is already registered for the race', async () => {
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Alex Rider',
+            email: 'alex@example.com',
+            race: 'King Kong Krusher',
+            category: 'Expert',
+            signature: 'Alex Rider',
+            accepted: true,
+          }),
+        }),
+        createRegistrationEnv({ duplicate: true }).env,
+      )
+
+      expect(response.status).toBe(409)
+      expect(await response.json()).toEqual({
+        error: 'Already registered',
+        code: 'ALREADY_REGISTERED',
+      })
+    })
+
+    it('allows a different rider to use the same email', async () => {
+      const registrationEnv = createRegistrationEnv()
+      const response = await worker.fetch(
+        new Request('https://api.example.com/api/registrations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Jamie Rider',
+            email: 'alex@example.com',
+            race: 'King Kong Krusher',
+            category: 'Junior',
+            guardianName: 'Alex Rider',
+            signature: 'Alex Rider',
+            accepted: true,
+          }),
+        }),
+        registrationEnv.env,
+      )
+
+      expect(response.status).toBe(201)
+      expect(registrationEnv.getRegistrationBindings()).toEqual([
+        'Jamie Rider',
+        'alex@example.com',
+        7,
+        'Junior',
+        'Alex Rider',
+        'Alex Rider',
+        'minor-v1',
+      ])
     })
 
     it('requires guardian details and a matching signature for Junior', async () => {
@@ -253,15 +332,7 @@ describe('POST /api/registrations', () => {
     })
 
     it('returns 400 when the selected race does not exist', async () => {
-      const env: Env = {
-        DB: {
-          prepare: () => ({
-            bind: () => ({
-              first: async () => null,
-            }),
-          }),
-        } as unknown as D1Database,
-      }
+      const registrationEnv = createRegistrationEnv({ raceMissing: true })
       const response = await worker.fetch(
         new Request('https://api.example.com/api/registrations', {
           method: 'POST',
@@ -275,7 +346,7 @@ describe('POST /api/registrations', () => {
             accepted: true,
           }),
         }),
-        env,
+        registrationEnv.env,
       )
 
       expect(response.status).toBe(400)
@@ -283,6 +354,9 @@ describe('POST /api/registrations', () => {
         error: 'Invalid registration',
         details: ['race does not exist'],
       })
+      expect(registrationEnv.getRaceQuery()).toContain(
+        "status = 'Registration open'",
+      )
     })
 
     it('supports CORS preflight requests', async () => {
